@@ -12,7 +12,6 @@ import { exchangeLineSession, isVerifiedStagingLineUser } from '@/lib/lineReside
 
 // Leafletを使用するコンポーネントはSSRを無効化する
 const MapComponent = dynamic(() => import('@/components/MapComponent'), { ssr: false });
-const PORTAL_POST_SELECT = 'id, neighborhood_id, user_auth_id, nickname, title, content, location_info, image_url, category, created_at, neighborhoods(name, lat, lng)';
 const INITIAL_POST_LIMIT = 100;
 
 export default function PortalPage() {
@@ -20,6 +19,7 @@ export default function PortalPage() {
   const showLatestOnOpenRef = useRef(false);
   const latestPostIdRef = useRef<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
   const [user, setUser] = useState<any>(null);
   const [town, setTown] = useState<any>(null);
   const [posts, setPosts] = useState<any[]>([]);
@@ -109,14 +109,22 @@ export default function PortalPage() {
     }
     setUser(session.user);
 
-    const { data: rosterRows } = await supabase
-      .from('resident_rosters')
-      .select('id, neighborhood_id, withdrawal_status')
-      .or(`user_auth_id.eq.${session.user.id},family_user_auth_id_1.eq.${session.user.id},family_user_auth_id_2.eq.${session.user.id}`)
-      .order('id', { ascending: false })
-      .limit(20);
-
-    const rosterData = rosterRows?.find((row: any) => row.withdrawal_status !== 'withdrawn') || rosterRows?.[0];
+    let rosterData: any;
+    let townData: any;
+    try {
+      const response = await fetch('/api/resident/roster', {
+        headers: { Authorization: `Bearer ${session.access_token}` },
+        cache: 'no-store',
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || '会員情報を確認できませんでした。');
+      rosterData = result.roster;
+      townData = result.town;
+    } catch (error) {
+      setLoadError(error instanceof Error ? error.message : '会員情報を確認できませんでした。');
+      setLoading(false);
+      return;
+    }
 
     if (rosterData) {
       if (rosterData.withdrawal_status === 'withdrawn') {
@@ -125,11 +133,8 @@ export default function PortalPage() {
         return;
       }
 
-      const [{ data: townData }] = await Promise.all([
-        supabase.from('neighborhoods').select('*').eq('id', rosterData.neighborhood_id).single(),
-        fetchData(),
-      ]);
       setTown(townData);
+      await fetchData(session.access_token);
     } else {
       router.push('/resident');
       return;
@@ -137,20 +142,18 @@ export default function PortalPage() {
 
   };
 
-  const fetchData = async () => {
+  const fetchData = async (accessToken?: string) => {
     setLoading(true);
-    const [{ data: postsData }, { data: neighborhoodsData }] = await Promise.all([
-      supabase
-        .from('public_posts')
-        .select(PORTAL_POST_SELECT)
-        .order('created_at', { ascending: false })
-        .limit(INITIAL_POST_LIMIT),
-      supabase
-        .from('neighborhoods')
-        .select('id, name, lat, lng')
-        .not('lat', 'is', null)
-        .not('lng', 'is', null),
-    ]);
+    try {
+      const token = accessToken || (await supabase.auth.getSession()).data.session?.access_token;
+      if (!token) throw new Error('LINEログインを確認できません。');
+      const response = await fetch('/api/portal/data', {
+        headers: { Authorization: `Bearer ${token}` }, cache: 'no-store',
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || '情報を取得できませんでした。');
+      const postsData = result.posts as any[];
+      const neighborhoodsData = result.neighborhoods as any[];
 
     if (postsData) {
       const latestPost = postsData[0] || null;
@@ -181,11 +184,12 @@ export default function PortalPage() {
         const oldestLoadedAt = postsData[postsData.length - 1]?.created_at;
         if (oldestLoadedAt) {
           window.setTimeout(async () => {
-            const { data: olderPosts } = await supabase
-              .from('public_posts')
-              .select(PORTAL_POST_SELECT)
-              .lt('created_at', oldestLoadedAt)
-              .order('created_at', { ascending: true });
+            const olderResponse = await fetch(`/api/portal/data?before=${encodeURIComponent(oldestLoadedAt)}`, {
+              headers: { Authorization: `Bearer ${token}` }, cache: 'no-store',
+            });
+            if (!olderResponse.ok) return;
+            const olderResult = await olderResponse.json();
+            const olderPosts = (olderResult.posts as any[]).reverse();
             if (!olderPosts?.length) return;
 
             const allPosts = [...olderPosts, ...chronologicalPosts];
@@ -206,7 +210,12 @@ export default function PortalPage() {
         }
       }
     }
-    setLoading(false);
+      setLoadError('');
+    } catch (error) {
+      setLoadError(error instanceof Error ? error.message : 'マイel-townの情報を取得できませんでした。');
+    } finally {
+      setLoading(false);
+    }
   };
 
   const handleDeletePost = async (postId: string) => {
@@ -390,6 +399,14 @@ const renderPostCard = (post: any) => {
     );
   };
 
+
+  if (loadError) {
+    return <main className="min-h-screen flex flex-col items-center justify-center gap-4 p-6 text-center">
+      <h1>マイel-townを表示できません</h1>
+      <p role="alert">{loadError}</p>
+      <button type="button" onClick={() => window.location.reload()}>再読み込み</button>
+    </main>;
+  }
 
   return (
   

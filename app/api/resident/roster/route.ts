@@ -42,7 +42,7 @@ export async function GET(request: Request) {
     const rosters = data || [];
     const roster = rosters.find((item) => item.withdrawal_status !== 'withdrawn' && item.status !== 'withdrawn') || rosters[0];
     if (!roster) return json({ roster: null, town: null });
-    const { data: town, error: townError } = await admin.from('neighborhoods').select('id,name')
+    const { data: town, error: townError } = await admin.from('neighborhoods').select('id,name,lat,lng')
       .eq('id', roster.neighborhood_id).maybeSingle();
     if (townError) throw townError;
     const lineColumn = roster.user_auth_id === user.id ? 'line_user_id'
