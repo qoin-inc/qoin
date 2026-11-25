@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { supabase } from "@/lib/supabaseClient";
+import { createClient } from "@supabase/supabase-js";
+import { isStagingInviteTarget } from "@/lib/stagingInviteTarget";
 
 const lineAccessToken = process.env.LINE_CHANNEL_ACCESS_TOKEN || process.env.LINE_MESSAGING_CHANNEL_ACCESS_TOKEN || "";
 
@@ -123,18 +124,40 @@ const logLinePush = (event: string, detail: Record<string, unknown>) => {
 
 export async function POST(request: NextRequest) {
   const body = await request.json().catch(() => ({}));
-  const townId = body.townId;
+  const townId = String(body?.townId ?? "");
+  if (!/^[1-9]\d{0,14}$/.test(townId)) {
+    return NextResponse.json({ error: "町内会を確認できません。" }, { status: 400 });
+  }
   const circularId = body.circularId;
   const title = String(body.title || "お知らせ");
   const category = String(body.category || "circular");
   const content = String(body.content || "");
   const pushEnabled = body.pushEnabled !== false;
-  const targetUrl = body.targetUrl ? String(body.targetUrl) : "";
   const imageUrl = lineSafeImageUrl(body.imageUrl || body.image_url);
 
-  if (!townId) {
-    logLinePush("invalid-request", { reason: "townId is required" });
-    return NextResponse.json({ error: "townId is required" }, { status: 400 });
+  const token = request.headers.get("authorization")?.match(/^Bearer\s+(\S+)$/i)?.[1];
+  if (!token) {
+    return NextResponse.json({ error: "役員ログインを確認できません。" }, { status: 401 });
+  }
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL || "";
+  const secret = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || "";
+  if (!secret || !isStagingInviteTarget(url, process.env.STAGING_SUPABASE_PROJECT_REF || "")) {
+    return NextResponse.json({ error: "検証環境の設定を確認できません。" }, { status: 503 });
+  }
+  const admin = createClient(url, secret, { auth: { autoRefreshToken: false, persistSession: false } });
+  const { data: auth, error: authError } = await admin.auth.getUser(token);
+  if (authError || !auth.user?.id) {
+    return NextResponse.json({ error: "役員ログインを確認できません。再ログインしてください。" }, { status: 401 });
+  }
+  const { data: membership, error: membershipError } = await admin.from("neighborhood_admins")
+    .select("id").eq("neighborhood_id", townId).eq("admin_auth_id", auth.user.id)
+    .eq("status", "active").maybeSingle();
+  if (membershipError) {
+    logLinePush("membership-query-error", { townId, code: membershipError.code });
+    return NextResponse.json({ error: "役員の発信権限を確認できませんでした。" }, { status: 503 });
+  }
+  if (!membership) {
+    return NextResponse.json({ error: "この町内会の発信権限がありません。" }, { status: 403 });
   }
 
   if (!pushEnabled) {
@@ -142,9 +165,15 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ skipped: true, reason: "LINE push is disabled for this publish item", targets: 0 });
   }
 
+  if (!lineAccessToken || lineAccessToken === "disabled-for-staging") {
+    const reason = lineAccessToken ? "LINE push is disabled in staging" : "LINE channel access token is not configured";
+    logLinePush("skipped", { townId, category, reason });
+    return NextResponse.json({ skipped: true, reason, targets: 0 });
+  }
+
   let missingLineColumns = false;
   let rosters: any[] | null = null;
-  let { data: rosterRows, error } = await supabase
+  let { data: rosterRows, error } = await admin
     .from("resident_rosters")
     .select(lineRosterSelect)
     .eq("neighborhood_id", townId)
@@ -153,7 +182,7 @@ export async function POST(request: NextRequest) {
 
   if (error && /line_user_id|family_line_user_id/i.test(String(error.message || ""))) {
     missingLineColumns = true;
-    const fallback = await supabase
+    const fallback = await admin
       .from("resident_rosters")
       .select(baseRosterSelect)
       .eq("neighborhood_id", townId)
@@ -164,7 +193,7 @@ export async function POST(request: NextRequest) {
 
   if (error) {
     logLinePush("roster-query-error", { townId, category, message: error.message });
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    return NextResponse.json({ error: "LINE通知の送信先を取得できませんでした。" }, { status: 503 });
   }
 
   const activeRosters = (rosters || []).filter((row: any) => row.withdrawal_status !== "withdrawn");
@@ -181,17 +210,6 @@ export async function POST(request: NextRequest) {
       row.family_user_auth_id_2,
     ]).map(normalizeLineUserId).filter(Boolean),
   ));
-
-  if (!lineAccessToken) {
-    logLinePush("skipped", {
-      townId,
-      category,
-      reason: "LINE channel access token is not configured",
-      targets: targets.length,
-      linkedAccounts,
-    });
-    return NextResponse.json({ skipped: true, reason: "LINE channel access token is not configured", targets: targets.length, linkedAccounts });
-  }
 
   if (targets.length === 0) {
     logLinePush("skipped", {
@@ -214,7 +232,7 @@ export async function POST(request: NextRequest) {
   const origin = new URL(request.url).origin;
   const detailUrl = circularId
     ? `${origin}/resident?open=${encodeURIComponent(String(circularId))}`
-    : targetUrl || `${origin}/resident`;
+    : `${origin}/resident${category === "live" ? "?tab=live" : ""}`;
   const messages = buildLineMessages({ category, title, content, detailUrl, imageUrl });
 
   const results = await Promise.allSettled(targets.map(async (to) => {

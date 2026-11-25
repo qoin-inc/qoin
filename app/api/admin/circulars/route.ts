@@ -77,12 +77,15 @@ export async function POST(request: NextRequest) {
       }
     }
     const now = new Date().toISOString();
+    const lineAccessToken = process.env.LINE_CHANNEL_ACCESS_TOKEN || process.env.LINE_MESSAGING_CHANNEL_ACCESS_TOKEN;
     const payload = {
       neighborhood_id: townId,
       title: body.title.trim(), content: body.content.trim(), body: body.content.trim(),
       category: body.category, author: body.sender.trim() || '役員',
       author_name: body.sender.trim() || '役員',
-      published_at: existing?.published_at || now, is_pushed: body.pushEnabled,
+      published_at: existing?.published_at || now,
+      is_pushed: lineAccessToken && lineAccessToken !== 'disabled-for-staging'
+        ? body.pushEnabled : existing?.is_pushed === true,
       attachments: attachment ? [attachment] : existing?.attachments || [],
       attachment_url: attachment ? null : existing?.attachment_url || null,
       image_url: attachment ? null : existing?.image_url || null,

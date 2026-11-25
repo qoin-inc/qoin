@@ -1823,21 +1823,23 @@ export default function AdminView({ townId, townName, isRepresentative = false, 
       let notice = editingLiveSessionId ? "Web会議予定を更新しました。" : "Web会議予定を保存しました。";
       if (liveSessionDraft.notifyEnabled) {
         try {
+          const token = await getAdminBearerToken();
           const response = await fetch("/api/admin/publish-line", {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
+            headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
             body: JSON.stringify({
               townId,
               title,
               category: "live",
               content,
-              targetUrl: `${window.location.origin}/resident?tab=live`,
               pushEnabled: true,
             }),
           });
           const result = await response.json().catch(() => ({}));
           if (response.ok && result.skipped) {
-            if (result.reason === "LINE channel access token is not configured") {
+            if (result.reason === "LINE push is disabled in staging") {
+              notice += "検証環境ではLINE通知が無効です。";
+            } else if (result.reason === "LINE channel access token is not configured") {
               notice = `${editingLiveSessionId ? "Web会議予定を更新" : "Web会議予定を保存"}しました。LINEチャネル未設定のため通知は未送信です。`;
             } else if (result.reason === "LINE user ID columns are not configured") {
               notice = `${editingLiveSessionId ? "Web会議予定を更新" : "Web会議予定を保存"}しました。LINE送信用IDの保存カラムが未設定です。docs/sql/line_push_user_id_columns_2026-07-10.sql を実行してください。`;
@@ -2104,9 +2106,10 @@ export default function AdminView({ townId, townName, isRepresentative = false, 
       if (pushEnabled) {
         lineNotice = "LINE通知用リンクとして利用できます。";
         try {
+          const token = await getAdminBearerToken();
           const response = await fetch("/api/admin/publish-line", {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
+            headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
             body: JSON.stringify({
               townId,
               circularId: saved.id,
@@ -2119,7 +2122,9 @@ export default function AdminView({ townId, townName, isRepresentative = false, 
           });
           const result = await response.json().catch(() => ({}));
           if (response.ok && result.skipped) {
-            if (result.reason === "LINE channel access token is not configured") {
+            if (result.reason === "LINE push is disabled in staging") {
+              lineNotice = "検証環境ではLINE通知が無効です。会員画面の回覧板で確認できます。";
+            } else if (result.reason === "LINE channel access token is not configured") {
               lineNotice = `LINEチャネルアクセストークン未設定のため、${editingPublishId ? "更新" : "保存"}のみ行いました。会員画面の回覧板には表示されています。`;
             } else if (result.reason === "LINE user ID columns are not configured") {
               lineNotice = `LINE送信用IDの保存カラムが未設定のため、${editingPublishId ? "更新" : "保存"}のみ行いました。docs/sql/line_push_user_id_columns_2026-07-10.sql を実行してください。`;
@@ -2142,9 +2147,9 @@ export default function AdminView({ townId, townName, isRepresentative = false, 
       setWorkItems((current) => editingPublishId
         ? current.map((item) => String(item.circularId) === String(editingPublishId) ? nextWorkItem : item)
         : [nextWorkItem, ...current]);
-      if (pushEnabled) setSummary((current) => ({ ...current, monthlyPushes: current.monthlyPushes + 1 }));
+      if (pushEnabled && saved.is_pushed) setSummary((current) => ({ ...current, monthlyPushes: current.monthlyPushes + 1 }));
       setEditingPublishId(null);
-      setPublishDraft({ ...defaultPublishDraft, sender });
+      setPublishDraft({ ...defaultPublishDraft, type: publishDraft.type, sender });
       setPublishAttachment(null);
       setPublishMessage(`${editingPublishId ? "発信内容を更新しました。" : "発信内容を保存しました。"}${lineNotice}`);
     } catch (error: any) {
