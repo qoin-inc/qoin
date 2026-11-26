@@ -1,4 +1,4 @@
-import { createClient } from '@supabase/supabase-js';
+import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { randomUUID } from 'node:crypto';
 import { NextResponse } from 'next/server';
 import { isStagingInviteTarget } from '@/lib/stagingInviteTarget';
@@ -10,10 +10,23 @@ const json = (body: Record<string, unknown>, status = 200) => NextResponse.json(
   status, headers: { 'Cache-Control': 'no-store' },
 });
 const POST_SELECT = 'id, neighborhood_id, user_auth_id, nickname, title, content, location_info, image_url, category, created_at, neighborhoods(name, lat, lng)';
+const IMAGE_BUCKET = 'portal-post-images';
+const IMAGE_URL_TTL_SECONDS = 3600;
 const IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/gif', 'image/webp', 'image/avif', 'image/heic', 'image/heif']);
 const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
 const isPostId = (value: string) => /^[1-9][0-9]{0,18}$/.test(value)
   && BigInt(value) <= BigInt('9223372036854775807');
+const storedImagePath = (reference: string | null): string | null => {
+  const prefix = `${IMAGE_BUCKET}/`;
+  if (!reference?.startsWith(prefix)) return null;
+  const path = reference.slice(prefix.length);
+  return /^[1-9][0-9]*\/[\da-f-]{36}\.(jpeg|png|gif|webp|avif|heic|heif)$/.test(path) ? path : null;
+};
+
+async function removePostImage(storage: ReturnType<SupabaseClient['storage']['from']>, path: string) {
+  const { error } = await storage.remove([path]);
+  if (error) console.error('[portal-data] image cleanup failed', error.message);
+}
 
 async function portalAccess(request: Request) {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL || '';
@@ -67,7 +80,23 @@ export async function GET(request: Request) {
     ]);
     if (postsResult.error) throw postsResult.error;
     if (townsResult?.error) throw townsResult.error;
-    return json({ posts: postsResult.data || [], neighborhoods: townsResult?.data || [] });
+    const posts = postsResult.data || [];
+    const imagePaths = [...new Set(posts.map((post) => storedImagePath(post.image_url)).filter((path) => path !== null))];
+    const signedUrls = new Map<string, string>();
+    if (imagePaths.length) {
+      const signed = await admin.storage.from(IMAGE_BUCKET).createSignedUrls(imagePaths, IMAGE_URL_TTL_SECONDS);
+      if (signed.error) console.error('[portal-data] signing images failed', signed.error.message);
+      for (const item of signed.data || []) {
+        if (!item.error && item.path && item.signedUrl) signedUrls.set(item.path, item.signedUrl);
+      }
+    }
+    return json({
+      posts: posts.map((post) => {
+        const path = storedImagePath(post.image_url);
+        return path ? { ...post, image_url: signedUrls.get(path) || null } : post;
+      }),
+      neighborhoods: townsResult?.data || [],
+    });
   } catch (error) {
     console.error('[portal-data] read failed', { message: String((error as Error)?.message || 'unknown') });
     return json({ error: 'マイel-townの情報を取得できませんでした。' }, 503);
@@ -102,43 +131,51 @@ export async function POST(request: Request) {
     }
 
     const posts = admin.from('public_posts');
+    let previousImage: string | null = null;
     if (id && image) {
-      const existing = await posts.select('id').eq('id', id)
+      const existing = await posts.select('image_url').eq('id', id)
         .eq('user_auth_id', userId).eq('neighborhood_id', townId).maybeSingle();
       if (existing.error) throw existing.error;
       if (!existing.data) return json({ error: '編集できる投稿が見つかりません。' }, 404);
+      previousImage = existing.data.image_url;
     }
 
-    const storage = admin.storage.from('attachments');
+    const storage = admin.storage.from(IMAGE_BUCKET);
     let imagePath: string | undefined;
-    let imageUrl: string | undefined;
     if (image) {
-      imagePath = `portal/${townId}/${randomUUID()}.${image.type.split('/')[1]}`;
+      imagePath = `${townId}/${randomUUID()}.${image.type.split('/')[1]}`;
       const upload = await storage.upload(imagePath, image, { contentType: image.type });
       if (upload.error) {
         console.error('[portal-data] image upload failed', upload.error.message);
         return json({ error: '写真を保存できませんでした。' }, 503);
       }
-      imageUrl = storage.getPublicUrl(imagePath).data.publicUrl;
     }
 
     const post = {
       category, nickname, title, content, location_info: location,
-      ...(imageUrl ? { image_url: imageUrl } : {}),
+      ...(imagePath ? { image_url: `${IMAGE_BUCKET}/${imagePath}` } : {}),
     };
     // On create, derive ownership from the session. On edit, preserve the original author and town.
-    const saved = id
-      ? await posts.update(post).eq('id', id).eq('user_auth_id', userId).eq('neighborhood_id', townId)
-        .select('id').maybeSingle()
+    const update = id
+      ? posts.update(post).eq('id', id).eq('user_auth_id', userId).eq('neighborhood_id', townId)
+      : null;
+    // Keep concurrent image replacements from deleting a photo that another save still references.
+    if (update && imagePath) {
+      if (previousImage === null) update.is('image_url', null);
+      else update.eq('image_url', previousImage);
+    }
+    const saved = update ? await update.select('id').maybeSingle()
       : await posts.insert({ ...post, user_auth_id: userId, neighborhood_id: townId });
     const missing = id && !saved.error && !saved.data;
     // Only remove the upload if the database explicitly rejected or did not match the write.
     if (imagePath && (missing || (saved.error && saved.status >= 400 && saved.status < 500))) {
-      const removed = await storage.remove([imagePath]);
-      if (removed.error) console.error('[portal-data] image cleanup failed', removed.error.message);
+      await removePostImage(storage, imagePath);
     }
     if (saved.error) throw saved.error;
+    if (missing && imagePath) return json({ error: '投稿が変更されました。画面を更新してからもう一度お試しください。' }, 409);
     if (missing) return json({ error: '編集できる投稿が見つかりません。' }, 404);
+    const replacedPath = imagePath ? storedImagePath(previousImage) : null;
+    if (replacedPath) await removePostImage(storage, replacedPath);
     return json({ saved: true }, id ? 200 : 201);
   } catch (error) {
     console.error('[portal-data] save failed', { message: String((error as Error)?.message || 'unknown') });
@@ -155,9 +192,11 @@ export async function DELETE(request: Request) {
     if (!isPostId(id)) return json({ error: '削除する投稿を確認してください。' }, 400);
 
     const { data, error } = await admin.from('public_posts').delete().eq('id', id)
-      .eq('user_auth_id', userId).eq('neighborhood_id', townId).select('id').maybeSingle();
+      .eq('user_auth_id', userId).eq('neighborhood_id', townId).select('image_url').maybeSingle();
     if (error) throw error;
     if (!data) return json({ error: '削除できる投稿が見つかりません。' }, 404);
+    const path = storedImagePath(data.image_url);
+    if (path) await removePostImage(admin.storage.from(IMAGE_BUCKET), path);
     return json({ deleted: true });
   } catch (error) {
     console.error('[portal-data] delete failed', { message: String((error as Error)?.message || 'unknown') });
