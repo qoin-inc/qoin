@@ -218,15 +218,26 @@ export default function PortalPage() {
     }
   };
 
+  const savePostChange = async (path: string, options: RequestInit) => {
+    const { data: { session } } = await supabase.auth.getSession();
+    if (!session) throw new Error('LINEログインを確認できません。');
+    const response = await fetch(path, {
+      ...options,
+      headers: { Authorization: `Bearer ${session.access_token}` },
+    });
+    if (!response.ok) {
+      const result = await response.json().catch(() => null);
+      throw new Error(result?.error || '投稿を処理できませんでした。');
+    }
+  };
+
   const handleDeletePost = async (postId: string) => {
     if (!confirm('本当にこの情報を削除しますか？')) return;
     try {
-      const { error } = await supabase.from('public_posts').delete().eq('id', postId);
-      if (error) throw error;
-      setPosts(posts.filter(p => p.id !== postId));
-    } catch (err: any) {
-      console.error('Delete error:', err);
-      alert('削除に失敗しました。');
+      await savePostChange(`/api/portal/data?id=${encodeURIComponent(postId)}`, { method: 'DELETE' });
+      await fetchData();
+    } catch (error) {
+      alert(error instanceof Error ? error.message : '削除に失敗しました。');
     }
   };
 
@@ -237,92 +248,46 @@ export default function PortalPage() {
     setTitle(post.title);
     setContent(post.content);
     setLocationInfo(post.location_info || '');
-
+    setImageFile(null);
     setIsModalOpen(true);
   };
 
   const handlePost = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!nickname.trim() || !title.trim() || !content.trim() || !town) return;
-    
+    if (isSubmitting || !nickname.trim() || !title.trim() || !content.trim() || !town) return;
+    if (imageFile && imageFile.size > 4 * 1024 * 1024) {
+      alert('写真は4MB以下で選択してください。');
+      return;
+    }
+
     setIsSubmitting(true);
-    let imageUrl = '';
-
-    if (imageFile) {
-      const fileExt = imageFile.name.split('.').pop();
-      const fileName = `portal_${Date.now()}_${Math.random().toString(36).substring(7)}.${fileExt}`;
-      const { error: uploadError } = await supabase.storage
-        .from('attachments')
-        .upload(fileName, imageFile);
-
-      if (!uploadError) {
-        const { data } = supabase.storage.from('attachments').getPublicUrl(fileName);
-        imageUrl = data.publicUrl;
-      }
-    }
-
-    // 緯度経度の自動取得（まだ設定されていない場合）
-    let currentTownLat = town.lat;
-    let currentTownLng = town.lng;
-    if (!currentTownLat && !currentTownLng && town.postal_code) {
-       try {
-         const res = await fetch(`https://nominatim.openstreetmap.org/search?postalcode=${town.postal_code.replace('-', '')}&country=japan&format=json`);
-         const geoData = await res.json();
-         if (geoData && geoData.length > 0) {
-           currentTownLat = parseFloat(geoData[0].lat);
-           currentTownLng = parseFloat(geoData[0].lon);
-           await supabase.from('neighborhoods').update({ lat: currentTownLat, lng: currentTownLng }).eq('id', town.id);
-           setTown({ ...town, lat: currentTownLat, lng: currentTownLng });
-         }
-       } catch (e) {
-         console.error('Geocoding error:', e);
-       }
-    }
-
     try {
-      const postData = {
-        user_auth_id: user.id,
-        neighborhood_id: town.id,
-        category: postCategory,
-        nickname,
-        title,
-        content,
-        location_info: locationInfo, // 食べ・映え問わず場所を保存
-        event_date: null,
-        ...(imageUrl ? { image_url: imageUrl } : {})
-      };
+      const form = new FormData();
+      if (editingPostId) form.set('id', String(editingPostId));
+      form.set('category', postCategory);
+      form.set('nickname', nickname);
+      form.set('title', title);
+      form.set('content', content);
+      form.set('location', locationInfo);
+      if (imageFile) form.set('image', imageFile);
 
-      if (editingPostId) {
-        const { error: updateError } = await supabase
-          .from('public_posts')
-          .update(postData)
-          .eq('id', editingPostId);
-        if (updateError) throw updateError;
-        alert('情報を更新しました！');
-      } else {
-        const { error: postError } = await supabase
-          .from('public_posts')
-          .insert(postData);
-        if (postError) throw postError;
-        alert('投稿が完了しました！');
-      }
+      await savePostChange('/api/portal/data', { method: 'POST', body: form });
+      alert(editingPostId ? '情報を更新しました！' : '投稿が完了しました！');
       setIsModalOpen(false);
-      setIsSubmitting(false);
       setNickname('');
       setTitle('');
       setContent('');
       setLocationInfo('');
-
       setImageFile(null);
       setEditingPostId(null);
       setActiveTab(postCategory);
-      fetchData();
-    } catch (err: any) {
-      alert(`エラーが発生しました。\n\n詳細:\n${err.message || err.details || JSON.stringify(err)}`);
+      await fetchData();
+    } catch (error) {
+      alert(error instanceof Error ? error.message : '投稿を保存できませんでした。');
+    } finally {
       setIsSubmitting(false);
     }
   };
-
 
 
 // Loading UI moved to JSX
