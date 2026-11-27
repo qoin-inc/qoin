@@ -45,12 +45,11 @@ async function portalAccess(request: Request) {
   }
 
   const { data: rosters, error: rosterError } = await admin.from('resident_rosters')
-    .select('neighborhood_id,status,withdrawal_status,user_auth_id,family_user_auth_id_1,family_user_auth_id_2,family_withdrawal_status_1,family_withdrawal_status_2')
+    .select('neighborhood_id,withdrawal_status,user_auth_id,family_user_auth_id_1,family_user_auth_id_2,family_withdrawal_status_1,family_withdrawal_status_2')
     .or(`user_auth_id.eq.${user.id},family_user_auth_id_1.eq.${user.id},family_user_auth_id_2.eq.${user.id}`)
     .not('neighborhood_id', 'is', null).order('id', { ascending: false }).limit(20);
   if (rosterError) throw rosterError;
-  // Use the same membership as the resident screen, then check the linked family member.
-  const roster = rosters?.find((row) => row.withdrawal_status !== 'withdrawn' && row.status !== 'withdrawn');
+  const roster = rosters?.find((row) => row.withdrawal_status !== 'withdrawn');
   const activeMember = roster && (
     roster.user_auth_id === user.id
     || (roster.family_user_auth_id_1 === user.id && roster.family_withdrawal_status_1 !== 'withdrawn')
