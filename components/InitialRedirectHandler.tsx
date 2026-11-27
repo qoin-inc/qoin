@@ -28,11 +28,13 @@ export default function InitialRedirectHandler({ initialRedirectTarget }: Initia
       document.documentElement.dataset.initialMenuReady = "true";
     };
 
+    const opensLatestPortalPost = initialRedirectTarget === "portal-latest";
+    const opensPortal = initialRedirectTarget === "portal" || opensLatestPortalPost;
     const moveToResidentFallback = (reason: string) => {
       const fallbackParams = new URLSearchParams({ line_error: reason });
-      if (initialRedirectTarget === "portal" || initialRedirectTarget === "portal-latest") {
+      if (opensPortal) {
         fallbackParams.set("redirect_after", "portal");
-        fallbackParams.set("latest", "1");
+        if (opensLatestPortalPost) fallbackParams.set("latest", "1");
       } else if (initialRedirectTarget === "resident") {
         fallbackParams.set("open", "latest");
       } else if (initialRedirectTarget && initialRedirectTarget !== "resident") {
@@ -111,10 +113,10 @@ export default function InitialRedirectHandler({ initialRedirectTarget }: Initia
           return;
         }
 
-        if (initialRedirectTarget === "portal" || initialRedirectTarget === "portal-latest") {
+        if (opensPortal) {
           await ensureSupabaseSessionFromLineProfile();
           window.sessionStorage.removeItem(LIFF_LOGIN_ATTEMPT_KEY);
-          router.replace("/portal?latest=1");
+          router.replace(opensLatestPortalPost ? "/portal?latest=1" : "/portal");
           return;
         }
 
