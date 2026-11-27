@@ -2,6 +2,7 @@
 export const dynamic = 'force-dynamic';
 import React, { useState, useEffect, Suspense } from 'react';
 import ResidentView from '@/components/ResidentView';
+import OpeningScreen from '@/components/OpeningScreen';
 import SignupResident from '@/components/SignupResident';
 import { supabase } from '@/lib/supabaseClient';
 import Link from 'next/link';
@@ -43,6 +44,8 @@ function ResidentPageContent() {
   const router = useRouter();
   const mode = searchParams?.get('mode');
   const openTargetId = searchParams?.get('open');
+  const isPortalEntry = searchParams?.get('redirect_after') === 'portal';
+  const opensLatestPost = searchParams?.get('latest') === '1';
 
   const [session, setSession] = useState<any>(null);
   const [loading, setLoading] = useState(true);
@@ -50,6 +53,7 @@ function ResidentPageContent() {
   // 会員名簿データ
   const [roster, setRoster] = useState<any>(null);
   const [town, setTown] = useState<{id: number, name: string} | null>(null);
+  const isRedirectingToPortal = isPortalEntry && Boolean(session && roster && town);
 
   // ログインフォーム用
   const [loginError, setLoginError] = useState('');
@@ -259,13 +263,10 @@ function ResidentPageContent() {
   }, []);
 
   useEffect(() => {
-    if (session && roster && town) {
-      const redirectAfter = searchParams?.get('redirect_after');
-      if (redirectAfter === 'portal') {
-        router.replace(searchParams?.get('latest') === '1' ? '/portal?latest=1' : '/portal');
-      }
+    if (isRedirectingToPortal) {
+      router.replace(opensLatestPost ? '/portal?latest=1' : '/portal');
     }
-  }, [session, roster, town, searchParams]);
+  }, [isRedirectingToPortal, opensLatestPost, router]);
 
   const fetchRosterAndTown = async (authUser: any) => {
     const userId = typeof authUser === 'string' ? authUser : authUser?.id;
@@ -355,7 +356,10 @@ function ResidentPageContent() {
     // to the new active roster.
   };
 
+  if (isRedirectingToPortal) return <OpeningScreen />;
+
   if (loading || autoLoginStarted || isSubmitting || (!session && !liffInitializedProvider)) {
+    if (isPortalEntry) return <OpeningScreen />;
     return <div className="w-full min-h-screen flex items-center justify-center bg-[#f0f2f5]"><i className="fas fa-spinner fa-spin text-3xl text-qoin-main"></i></div>;
   }
 

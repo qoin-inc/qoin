@@ -3,8 +3,8 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { supabase } from '@/lib/supabaseClient';
 import dynamic from 'next/dynamic';
-import LiffProvider from '@/components/LiffProvider';
 import HelpCenter from '@/components/HelpCenter';
+import OpeningScreen from '@/components/OpeningScreen';
 import '@/styles/homepage.css';
 import { useRouter } from 'next/navigation';
 import { exchangeLineSession, isVerifiedStagingLineUser } from '@/lib/lineResidentAuth';
@@ -19,6 +19,7 @@ export default function PortalPage() {
   const showLatestOnOpenRef = useRef(false);
   const latestPostIdRef = useRef<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [hasLoadedPortal, setHasLoadedPortal] = useState(false);
   const [loadError, setLoadError] = useState('');
   const [user, setUser] = useState<any>(null);
   const [town, setTown] = useState<any>(null);
@@ -80,6 +81,9 @@ export default function PortalPage() {
   }, [activeTab, areTownPostsOpen, loading, posts, selectedTownId]);
 
   const checkSessionAndFetchData = async () => {
+    const residentLoginPath = showLatestOnOpenRef.current
+      ? '/resident/?redirect_after=portal&latest=1'
+      : '/resident/?redirect_after=portal';
     let { data: { session } } = await supabase.auth.getSession();
     if (session?.user?.email?.endsWith('@line.eltown.local')
       && !isVerifiedStagingLineUser(session.user)) {
@@ -104,7 +108,7 @@ export default function PortalPage() {
     }
 
     if (!session) {
-      router.push('/resident'); 
+      router.replace(residentLoginPath);
       return;
     }
     setUser(session.user);
@@ -136,7 +140,7 @@ export default function PortalPage() {
       setTown(townData);
       await fetchData(session.access_token);
     } else {
-      router.push('/resident');
+      router.replace(residentLoginPath);
       return;
     }
 
@@ -215,6 +219,7 @@ export default function PortalPage() {
       setLoadError(error instanceof Error ? error.message : 'マイel-townの情報を取得できませんでした。');
     } finally {
       setLoading(false);
+      setHasLoadedPortal(true);
     }
   };
 
@@ -372,6 +377,8 @@ const renderPostCard = (post: any) => {
       <button type="button" onClick={() => window.location.reload()}>再読み込み</button>
     </main>;
   }
+
+  if (!hasLoadedPortal) return <OpeningScreen />;
 
   return (
   

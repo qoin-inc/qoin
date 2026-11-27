@@ -1,6 +1,7 @@
 import React, { Suspense } from "react";
 import Link from "next/link";
 import InitialRedirectHandler from "@/components/InitialRedirectHandler";
+import OpeningScreen from "@/components/OpeningScreen";
 
 type PageProps = {
   searchParams?: Record<string, string | string[] | undefined>;
@@ -27,15 +28,6 @@ function getRedirectTarget(searchParams?: PageProps["searchParams"]) {
   const stateQuery = liffState.includes("?") ? liffState.slice(liffState.indexOf("?")) : liffState;
   const stateParams = new URLSearchParams(stateQuery.startsWith("?") ? stateQuery : `?${stateQuery}`);
   return stateParams.get("redirect") || stateParams.get("goto") || stateParams.get("open");
-}
-
-function LoadingScreen() {
-  return (
-    <div className="el-loading-screen">
-      <div className="el-spinner" />
-      <p>el-townを開いています...</p>
-    </div>
-  );
 }
 
 function InitialMenu() {
@@ -107,7 +99,7 @@ export default function PortalPage({ searchParams }: PageProps) {
         <InitialRedirectHandler initialRedirectTarget={redirectTarget} />
       </Suspense>
       {redirectTarget ? (
-        <LoadingScreen />
+        <OpeningScreen />
       ) : (
         <>
           <InitialMenuGateStyle />
