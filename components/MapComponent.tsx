@@ -12,12 +12,13 @@ type Town = {
 
 type MapComponentProps = {
   towns?: Town[];
+  loading?: boolean;
   selectedTownId?: number | null;
   onMarkerClick?: (id: number) => void;
   interactionDisabled?: boolean;
 };
 
-export default function MapComponent({ towns = [], selectedTownId, onMarkerClick, interactionDisabled = false }: MapComponentProps) {
+export default function MapComponent({ towns = [], loading = false, selectedTownId, onMarkerClick, interactionDisabled = false }: MapComponentProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<any>(null);
   const markerLayerRef = useRef<any>(null);
@@ -114,8 +115,14 @@ export default function MapComponent({ towns = [], selectedTownId, onMarkerClick
   return (
     <div className="el-town-map-wrap">
       <div ref={containerRef} className="el-town-map" aria-label="町内会・自治会の日本地図" />
-      <div className="el-town-map-count"><i className="fas fa-location-dot" /> {positionedCount}自治会</div>
-      {positionedCount === 0 && <div className="el-town-map-empty">位置情報が登録された町内会・自治会はまだありません。</div>}
+      {loading ? (
+        <div className="el-town-map-empty" role="status">自治会の位置情報を読み込み中です。</div>
+      ) : (
+        <>
+          <div className="el-town-map-count"><i className="fas fa-location-dot" /> {positionedCount}自治会</div>
+          {positionedCount === 0 && <div className="el-town-map-empty">位置情報が登録された町内会・自治会はまだありません。</div>}
+        </>
+      )}
     </div>
   );
 }

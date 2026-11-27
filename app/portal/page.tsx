@@ -418,6 +418,7 @@ const renderPostCard = (post: any) => {
              <div className="portal-map-screen">
                 <MapComponent 
                   towns={towns} 
+                  loading={loading}
                   selectedTownId={selectedTownId}
                   interactionDisabled={Boolean(selectedTownId && areTownPostsOpen)}
                   onMarkerClick={(id) => {
