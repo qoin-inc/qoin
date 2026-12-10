@@ -1812,9 +1812,10 @@ export default function AdminView({ townId, townName, isRepresentative = false, 
       let notice = editingLiveSessionId ? "Web会議予定を更新しました。" : "Web会議予定を保存しました。";
       if (liveSessionDraft.notifyEnabled) {
         try {
+          const accessToken = await getAdminAccessToken();
           const response = await fetch("/api/admin/publish-line", {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
+            headers: { "Content-Type": "application/json", Authorization: `Bearer ${accessToken}` },
             body: JSON.stringify({
               townId,
               title,
@@ -1835,10 +1836,10 @@ export default function AdminView({ townId, townName, isRepresentative = false, 
             }
           } else if (response.ok) {
             const firstError = Array.isArray(result.errors) && result.errors[0] ? ` 先頭エラー: HTTP ${result.errors[0].status}` : "";
-            notice = `${editingLiveSessionId ? "Web会議予定を更新" : "Web会議予定を保存"}しました。LINEへ ${result.sent || 0}件送信しました。失敗 ${result.failed || 0}件。${firstError}`;
+            notice = `${editingLiveSessionId ? "Web会議予定を更新" : "Web会議予定を保存"}しました。LINEが ${result.sent || 0} 件の送信依頼を受け付けました。失敗 ${result.failed || 0}件。${firstError}`;
           } else {
             const reason = result.error || result.message || `HTTP ${response.status}`;
-            notice = `${editingLiveSessionId ? "Web会議予定を更新" : "Web会議予定を保存"}しました。LINE通知送信に失敗しました（${reason}）。`;
+            notice = `${editingLiveSessionId ? "Web会議予定を更新" : "Web会議予定を保存"}しました。LINE通知の処理でエラーが発生しました（${reason}）。`;
           }
         } catch {
           notice = `${editingLiveSessionId ? "Web会議予定を更新" : "Web会議予定を保存"}しました。LINE通知は設定確認後に再実行してください。`;
@@ -2088,9 +2089,10 @@ export default function AdminView({ townId, townName, isRepresentative = false, 
       if (pushEnabled) {
         lineNotice = "LINE通知用リンクとして利用できます。";
         try {
+          const accessToken = await getAdminAccessToken();
           const response = await fetch("/api/admin/publish-line", {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
+            headers: { "Content-Type": "application/json", Authorization: `Bearer ${accessToken}` },
             body: JSON.stringify({
               townId,
               circularId: saved.id,
@@ -2112,10 +2114,10 @@ export default function AdminView({ townId, townName, isRepresentative = false, 
             }
           } else if (response.ok) {
             const firstError = Array.isArray(result.errors) && result.errors[0] ? ` 先頭エラー: HTTP ${result.errors[0].status}` : "";
-            lineNotice = `LINEへ ${result.sent || 0}件送信しました。失敗 ${result.failed || 0}件。会員画面の回覧板にも表示されています。${firstError}`;
+            lineNotice = `LINEが ${result.sent || 0} 件の送信依頼を受け付けました。失敗 ${result.failed || 0}件。会員画面の回覧板にも表示されています。${firstError}`;
           } else {
             const reason = result.error || result.message || `HTTP ${response.status}`;
-            lineNotice = `LINE通知送信に失敗しました（${reason}）。会員画面の回覧板には表示されています。`;
+            lineNotice = `LINE通知の処理でエラーが発生しました（${reason}）。会員画面の回覧板には表示されています。`;
           }
         } catch {
           lineNotice = `${editingPublishId ? "更新" : "保存"}しました。LINE送信はネットワークまたは設定確認後に再実行してください。会員画面の回覧板には表示されています。`;

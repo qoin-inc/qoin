@@ -1,6 +1,7 @@
 import { SupabaseClient } from "@supabase/supabase-js";
 import Stripe from "stripe";
 import { createStripeClient, createWebhookSupabaseClient } from "@/lib/stripeConnectServer";
+import { getSystemUsagePushCounts } from "@/lib/linePushBilling";
 import { rateForMonth, usageAmounts } from "@/lib/systemUsageRates";
 import { getStripeBankAccount, stripeBankPaymentOptions } from "@/lib/stripeBankTransfer";
 
@@ -188,13 +189,13 @@ export const snapshotSystemUsage = async (billingMonth: string, source = "monthl
   parseBillingMonth(billingMonth);
   const client = createWebhookSupabaseClient();
   const range = monthRange(billingMonth);
-  const [townsResult, membersResult, settingsResult, pushesResult] = await Promise.all([
+  const [townsResult, membersResult, settingsResult, pushCounts] = await Promise.all([
     client.from("neighborhoods").select("id,name").order("id", { ascending: true }).limit(1000),
     client.from("resident_rosters").select("neighborhood_id,withdrawal_status,user_auth_id,family_user_auth_id_1,family_user_auth_id_2,family_withdrawal_status_1,family_withdrawal_status_2").limit(20000),
     client.from("system_usage_rate_versions").select("*").order("effective_month", { ascending: false }).limit(1000),
-    client.from("circulars").select("neighborhood_id").eq("is_pushed", true).gte("created_at", range.start).lt("created_at", range.end).limit(20000),
+    getSystemUsagePushCounts(client, billingMonth, range),
   ]);
-  throwIfError(townsResult.error || membersResult.error || settingsResult.error || pushesResult.error);
+  throwIfError(townsResult.error || membersResult.error || settingsResult.error);
 
   const now = new Date().toISOString();
   const results: Array<Record<string, any>> = [];
@@ -210,7 +211,7 @@ export const snapshotSystemUsage = async (billingMonth: string, source = "monthl
     const count = (membersResult.data || [])
       .filter((row: any) => String(row.neighborhood_id) === String(town.id))
       .reduce((sum: number, row: any) => sum + linkedCount(row), 0);
-    const pushCount = (pushesResult.data || []).filter((row: any) => String(row.neighborhood_id) === String(town.id)).length;
+    const pushCount = pushCounts.get(String(town.id)) ?? 0;
     const amounts = usageAmounts(setting, count, pushCount);
     const payload = {
       push_count: pushCount,
@@ -276,13 +277,13 @@ export const issueSystemUsageInvoices = async (billingMonth: string, options: { 
   const client = createWebhookSupabaseClient();
   await ensureSnapshotForInvoice(client, billingMonth);
   const range = monthRange(billingMonth);
-  const [billingsResult, pushesResult, profilesResult, townsResult] = await Promise.all([
+  const [billingsResult, pushCounts, profilesResult, townsResult] = await Promise.all([
     client.from("system_usage_billings").select("*").eq("billing_month", billingMonth).order("neighborhood_id", { ascending: true }).limit(1000),
-    client.from("circulars").select("id,neighborhood_id").eq("is_pushed", true).gte("created_at", range.start).lt("created_at", range.end).limit(20000),
+    getSystemUsagePushCounts(client, billingMonth, range),
     client.from("system_usage_payment_profiles").select("*").limit(1000),
     client.from("neighborhoods").select("id,name").limit(1000),
   ]);
-  throwIfError(billingsResult.error || pushesResult.error || profilesResult.error || townsResult.error);
+  throwIfError(billingsResult.error || profilesResult.error || townsResult.error);
 
   const issuerResult = await client.from("system_usage_bank_account").select("issuer").eq("id", 1).maybeSingle();
   throwIfError(issuerResult.error);
@@ -304,7 +305,7 @@ export const issueSystemUsageInvoices = async (billingMonth: string, options: { 
       continue;
     }
     const town = (townsResult.data || []).find((row: any) => String(row.id) === String(billing.neighborhood_id));
-    const pushCount = billing.stripe_invoice_id ? Number(billing.push_count || 0) : (pushesResult.data || []).filter((row: any) => String(row.neighborhood_id) === String(billing.neighborhood_id)).length;
+    const pushCount = billing.stripe_invoice_id ? Number(billing.push_count || 0) : pushCounts.get(String(billing.neighborhood_id)) ?? 0;
     const pushOverage = Math.max(pushCount - Number(billing.free_push_limit || 0), 0);
     const subtotal = Number(billing.linked_account_count || 0) * Number(billing.monthly_household_price || 0)
       + pushOverage * Number(billing.push_unit_price || 0);

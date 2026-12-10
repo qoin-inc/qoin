@@ -1,5 +1,7 @@
+import { randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
-import { supabase } from "@/lib/supabaseClient";
+import { createWebhookSupabaseClient, requireNeighborhoodAdmin } from "@/lib/stripeConnectServer";
+import { linePushBillingMonth } from "@/lib/linePushBilling";
 
 const lineAccessToken = process.env.LINE_CHANNEL_ACCESS_TOKEN || process.env.LINE_MESSAGING_CHANNEL_ACCESS_TOKEN || "";
 
@@ -142,6 +144,13 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ skipped: true, reason: "LINE push is disabled for this publish item", targets: 0 });
   }
 
+  try {
+    await requireNeighborhoodAdmin(request, townId);
+  } catch {
+    return NextResponse.json({ error: "この団体のLINE通知を送信する権限を確認できません。" }, { status: 403 });
+  }
+
+  const supabase = createWebhookSupabaseClient();
   let missingLineColumns = false;
   let rosters: any[] | null = null;
   let { data: rosterRows, error } = await supabase
@@ -217,7 +226,19 @@ export async function POST(request: NextRequest) {
     : targetUrl || `${origin}/resident`;
   const messages = buildLineMessages({ category, title, content, detailUrl, imageUrl });
 
+  const dispatchId = randomUUID();
+  const dispatch = await supabase.from("system_usage_line_push_dispatches").insert({
+    id: dispatchId,
+    neighborhood_id: townId,
+  });
+  if (dispatch.error) {
+    logLinePush("billing-record-error", { townId, category, dispatchId, message: dispatch.error.message });
+    return NextResponse.json({ error: "送信実績の記録を開始できなかったため、LINE通知は送信していません。" }, { status: 503 });
+  }
+
+  const acceptedByMonth: Record<string, number> = {};
   const results = await Promise.allSettled(targets.map(async (to) => {
+    const sentMonth = linePushBillingMonth(new Date());
     const response = await fetch("https://api.line.me/v2/bot/message/push", {
       method: "POST",
       headers: {
@@ -229,6 +250,7 @@ export async function POST(request: NextRequest) {
         messages,
       }),
     });
+    if (response.ok) acceptedByMonth[sentMonth] = (acceptedByMonth[sentMonth] || 0) + 1;
     const detail = response.ok ? "" : await response.text().catch(() => "");
     return { ok: response.ok, status: response.status, to: maskLineUserId(to), detail: detail.slice(0, 300) };
   }));
@@ -251,6 +273,19 @@ export async function POST(request: NextRequest) {
     rejected,
     errors,
   });
+
+  const completed = await supabase.from("system_usage_line_push_dispatches")
+    .update({ accepted_by_month: acceptedByMonth, completed_at: new Date().toISOString() })
+    .eq("id", dispatchId)
+    .select("id")
+    .single();
+  if (completed.error) {
+    logLinePush("billing-record-error", { townId, category, dispatchId, acceptedByMonth, message: completed.error.message });
+    return NextResponse.json({
+      error: `LINEが ${sent} 件を受け付けましたが、請求用の送信実績を確定できませんでした。再送せず、事務局にお問い合わせください。`,
+      sent, failed, targets: targets.length, linkedAccounts, errors,
+    }, { status: 503 });
+  }
 
   return NextResponse.json({ sent, failed, targets: targets.length, linkedAccounts, errors });
 }
