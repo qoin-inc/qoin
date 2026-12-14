@@ -15,4 +15,4 @@ export default async () => {
   console.log("System usage snapshot completed", await response.json());
 };
 
-export const config = { schedule: "0 0 16 * *" };
+export const config = { schedule: "0 15 15 * *" };

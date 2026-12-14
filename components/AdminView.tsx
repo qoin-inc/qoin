@@ -3741,7 +3741,7 @@ export default function AdminView({ townId, townName, isRepresentative = false, 
     <div class="meta">
       <div>
         <div class="to">${townName} 御中</div>
-        <div>el-town ${escapeBankText(String(billing.billing_month || "").replace(/^(\d{4})-(\d{2})$/, "$1 年 $2 月"))} 利用料 (接続数は15日時点)</div>
+        <div>el-town ${escapeBankText(String(billing.billing_month || "").replace(/^(\d{4})-(\d{2})$/, "$1 年 $2 月"))} 利用料 ${billing.linked_account_cutoff_at ? "（接続数は毎月15日終了時点（日本時間）のLINE連携済みアカウント数）" : "(接続数は15日時点)"}</div>
       </div>
       <div class="box">
         <div>${isReceipt ? "領収書番号" : "請求書番号"}：${number}</div>
