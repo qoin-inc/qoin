@@ -22,8 +22,14 @@ const missingColumnFromError = (error: any) => {
 
 export const getStripeMode = (stripeKey: string) => (stripeKey.includes('_live_') ? 'live' : 'test');
 
+export const getStripeServerKey = () => {
+  const key = process.env.STRIPE_SECRET_KEY;
+  if (process.env.STAGING_SUPABASE_PROJECT_REF && !/^sk_test_[A-Za-z0-9]+$/.test(key || "")) return undefined;
+  return key;
+};
+
 export const createStripeClient = () => {
-  const stripeKey = process.env.STRIPE_SECRET_KEY;
+  const stripeKey = getStripeServerKey();
   if (!stripeKey) throw new Error('Stripe API key is not configured.');
 
   return {

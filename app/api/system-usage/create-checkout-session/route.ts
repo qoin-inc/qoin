@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import Stripe from "stripe";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { requireNeighborhoodAdmin } from "@/lib/stripeConnectServer";
+import { getStripeServerKey, requireNeighborhoodAdmin } from "@/lib/stripeConnectServer";
 import { isSystemBillingEnabled } from "@/lib/systemAdminServer";
 
 const missingColumnFromError = (error: any) => {
@@ -33,7 +33,7 @@ export async function POST(req: Request) {
   if (!isSystemBillingEnabled()) {
     return NextResponse.json({ error: "システム利用料の決済は本番運用開始まで停止中です。" }, { status: 503 });
   }
-  const stripeKey = process.env.STRIPE_SECRET_KEY;
+  const stripeKey = getStripeServerKey();
   if (!stripeKey) {
     return NextResponse.json({ error: "Stripe API key is not configured." }, { status: 500 });
   }

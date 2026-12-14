@@ -158,6 +158,19 @@ function fixture(withAccount = true) {
   const adminSource = fs.readFileSync('components/AdminView.tsx', 'utf8');
   const documentSource = adminSource.slice(adminSource.indexOf('  const systemBillingPdfHtml ='), adminSource.indexOf('  const openSystemBillingPdf ='));
   const renderDocument = vm.runInNewContext(ts.transpileModule(documentSource + '\nsystemBillingPdfHtml;', { compilerOptions: { target: ts.ScriptTarget.ES2020 } }).outputText, { systemBankAccount: { issuer }, systemIssuer:issuer, invoiceIssuerHtml: issuerHelpers.invoiceIssuerHtml, bankAccountText: bank.bankAccountText, townName: 'テスト町', yen: value => `${value}円` });
+  const invoiceUrl = 'https://invoice.stripe.com/i/test_example?source=pdf&mode=test';
+  const linkedInvoice = { id: 1, billing_month: '2026-08', stripe_invoice_id: 'in_test_1',
+    stripe_hosted_invoice_url: invoiceUrl, status: 'open' };
+  const linkedHtml = renderDocument(linkedInvoice, 'invoice');
+  assert.ok(linkedHtml.includes(invoiceUrl.replace('&', '&amp;')));
+  assert.ok(linkedHtml.includes('Stripeで支払う'));
+  assert.ok(!renderDocument(linkedInvoice, 'receipt').includes('Stripeで支払う'));
+  for (const fields of [
+    { status: 'paid' }, { paid_at: '2026-09-08' }, { status: 'cancelled' },
+    { stripe_invoice_id: null }, { stripe_hosted_invoice_url: 'https://example.com/i/fake' },
+  ]) {
+    assert.ok(!renderDocument({ ...linkedInvoice, ...fields }, 'invoice').includes('Stripeで支払う'));
+  }
   for (const type of ['invoice', 'receipt']) {
     const html = renderDocument({ id: 1, billing_month: '2026-08', issuer_snapshot: issuer, paid_at: '2026-09-08', bank_account_snapshot: account, payment_method: 'bank_transfer' }, type);
     for (const value of Object.values(issuer)) assert.ok(html.includes(value), `${type} missing ${value}`);

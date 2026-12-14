@@ -3708,6 +3708,11 @@ export default function AdminView({ townId, townName, isRepresentative = false, 
     const dueYear = usageMonth === 12 ? usageYear + 1 : usageYear;
     const dueMonth = usageMonth === 12 ? 1 : usageMonth + 1;
     const dueText = billing.due_date ? new Date(billing.due_date).toLocaleDateString("ja-JP", { timeZone: "Asia/Tokyo" }) + "迄" : `${dueYear} 年 ${String(dueMonth).padStart(2, "0")} 月 10 日迄`;
+    const stripePaymentUrl = !isReceipt && !billing.paid_at && billing.stripe_invoice_id
+      && ["open", "payment_failed", "payment_action_required"].includes(billing.status)
+      && typeof billing.stripe_hosted_invoice_url === "string"
+      && /^https:\/\/invoice\.stripe\.com\/i\//.test(billing.stripe_hosted_invoice_url)
+      ? billing.stripe_hosted_invoice_url : "";
     const escapeBankText = (value: string) => value.replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" }[char] || char));
     const bankNote = !isReceipt && billing.payment_method === "bank_transfer" && billing.bank_account_snapshot ? `<p class="note">振込先：${escapeBankText(bankAccountText(billing.bank_account_snapshot))}</p>` : "";
     return `<!doctype html>
@@ -3763,6 +3768,7 @@ export default function AdminView({ townId, townName, isRepresentative = false, 
       <div class="grand"><span>${isReceipt ? "領収額" : "請求額"}</span><strong>${yen(Number(billing.total_amount || 0))}</strong></div>
     </div>
     ${bankNote}
+    ${stripePaymentUrl ? `<p class="note"><a href="${escapeBankText(stripePaymentUrl)}">Stripeで支払う</a></p>` : ""}
     ${isReceipt ? `<p class="note">支払方法：${billing.payment_method === "bank_transfer" ? billing.bank_account_snapshot?.source === "stripe" ? "Stripe銀行振込" : "銀行振込" : "Stripeカード決済"} ／ 入金日：${dateText}</p>` : ""}
     <p class="note">${isReceipt ? "上記金額を正に領収いたしました。" : billing.payment_method === "bank_transfer" ? "記載の振込先・期限をご確認のうえお振り込みください。入金確認後、領収書を出力できます。" : "上記金額をStripeにてお支払いください。入金確認後、領収書を出力できます。"}</p>
   </div>

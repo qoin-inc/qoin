@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { SupabaseClient } from '@supabase/supabase-js';
 import Stripe from 'stripe';
-import { createWebhookSupabaseClient } from '@/lib/stripeConnectServer';
+import { createWebhookSupabaseClient, getStripeServerKey } from '@/lib/stripeConnectServer';
 import { payPayCapabilityStatus } from '@/lib/paypayServer';
 
 const missingColumnFromError = (error: any) => {
@@ -276,7 +276,7 @@ const getStripeFeeDetails = async (stripe: Stripe, event: Stripe.Event, paymentI
 };
 
 export async function POST(req: Request) {
-  const stripeKey = process.env.STRIPE_SECRET_KEY;
+  const stripeKey = getStripeServerKey();
   if (!stripeKey) {
     return NextResponse.json({ error: 'Stripe API key is not configured.' }, { status: 500 });
   }
@@ -312,6 +312,10 @@ export async function POST(req: Request) {
   if (!event) {
     console.error(`Webhook Error: ${signatureError}`);
     return NextResponse.json({ error: `Webhook Error: ${signatureError}` }, { status: 400 });
+  }
+
+  if (process.env.STAGING_SUPABASE_PROJECT_REF && event.livemode) {
+    return NextResponse.json({ error: 'Live Stripe events are not accepted in staging.' }, { status: 400 });
   }
 
   let supabase: SupabaseClient;

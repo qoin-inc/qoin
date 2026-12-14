@@ -1,5 +1,6 @@
 import { createClient } from "@supabase/supabase-js";
 import Stripe from "stripe";
+import { getStripeServerKey } from "@/lib/stripeConnectServer";
 
 export const PAYPAY_API_VERSION = "2025-11-17.preview";
 
@@ -11,7 +12,7 @@ export const createServiceClient = () => {
 };
 
 export const createPayPayStripeClient = () => {
-  const key = process.env.STRIPE_SECRET_KEY || "";
+  const key = getStripeServerKey();
   if (!key) throw new Error("Stripe APIキーが設定されていません。");
   return new Stripe(key, { apiVersion: PAYPAY_API_VERSION as any });
 };
