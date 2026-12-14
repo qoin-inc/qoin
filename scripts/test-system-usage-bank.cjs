@@ -6,7 +6,7 @@ const ts = require('typescript');
 function load(file, mocks = {}) {
   const module = { exports: {} };
   const code = ts.transpileModule(fs.readFileSync(file, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, jsx: ts.JsxEmit.ReactJSX } }).outputText;
-  vm.runInNewContext(code, { module, exports: module.exports, require: (name) => mocks[name] || require(name), Date, console });
+  vm.runInNewContext(code, { module, exports: module.exports, require: (name) => mocks[name] || require(name), Date, console, process: { env: {} } });
   return module.exports;
 }
 const bank = load('lib/systemUsageBankAccount.ts');
@@ -23,7 +23,14 @@ function fixture(withAccount = true) {
     system_usage_rate_versions: [{ id: 1, effective_month: '2026-08', monthly_household_price: 60, free_push_limit: 200, push_unit_price: 3, tax_rate: 10 }, { id: 2, effective_month: '2026-10', monthly_household_price: 80, free_push_limit: 200, push_unit_price: 3, tax_rate: 10 }],
     system_usage_bank_account: withAccount ? [{ id: 1, ...account, issuer: { ...issuer } }] : [],
   };
-  const client = { from(table) {
+  const cutoffRequests = [];
+  const client = {
+    async rpc(name, args) {
+      assert.equal(name, "system_usage_linked_account_counts_at");
+      cutoffRequests.push(args.p_cutoff);
+      return { data: [{ neighborhood_id: 1, linked_count: 1 }], error: null };
+    },
+    from(table) {
     let filters = [], mutation, single = false;
     const q = {
       select() { return q; }, eq(k, v) { filters.push(r => r[k] === v); return q; },
@@ -47,9 +54,10 @@ function fixture(withAccount = true) {
     '@/lib/stripeBankTransfer': load('lib/stripeBankTransfer.ts'),
     '@/lib/systemUsageBankAccount': bank,
     '@/lib/systemUsageRates': rates,
+    '@/lib/linePushBilling': load('lib/linePushBilling.ts'),
     '@/lib/stripeConnectServer': { createWebhookSupabaseClient: () => client, createStripeClient: () => { stripeCalls++; return {stripe}; } },
   });
-  return { server, client, tables, stripe, calls, stripeCalls: () => stripeCalls };
+  return { server, client, tables, stripe, calls, cutoffRequests, stripeCalls: () => stripeCalls };
 }
 (async () => {
   assert.equal(issuerHelpers.validateInvoiceIssuer({ ...issuer, postal_code: '１２３４５６７', registration_number: 'ｔ１２３４５６７８９０１２３' }).registration_number, issuer.registration_number);
@@ -105,9 +113,13 @@ function fixture(withAccount = true) {
   assert.equal(fresh.tables.system_usage_billings[0].total_amount, 88);
   assert.equal(fresh.tables.system_usage_billings[0].rate_version_id, 2);
   assert.equal(fresh.tables.system_usage_billings[0].snapshot_source, 'manual');
+  assert.equal(fresh.tables.system_usage_billings[0].linked_account_cutoff_at, '2026-10-15T15:00:00.000Z');
+  assert.equal(fresh.tables.system_usage_billings[0].linked_account_count, 1);
+  assert.deepEqual(fresh.cutoffRequests, ['2026-10-15T15:00:00.000Z']);
   fresh.tables.system_usage_rate_versions[1].monthly_household_price = 999;
   await fresh.server.snapshotSystemUsage('2026-10', 'manual');
   assert.equal(fresh.tables.system_usage_billings[0].monthly_household_price, 80);
+  assert.equal(fresh.cutoffRequests.length, 1);
   const missingRate = fixture(); missingRate.tables.system_usage_billings = [];
   await assert.rejects(() => missingRate.server.snapshotSystemUsage('2026-07', 'manual'), /料金単価が未登録/);
   const React = require('react');

@@ -47,12 +47,6 @@ const invoiceDates = (billingMonth: string, now = new Date()) => {
   return { nominalIssueAt: nominalIssueAt.toISOString(), dueAt: dueAt.toISOString(), daysUntilDue };
 };
 
-const linkedCount = (row: any) => row.withdrawal_status === "withdrawn" ? 0 : [
-  row.user_auth_id,
-  row.family_withdrawal_status_1 === "withdrawn" ? null : row.family_user_auth_id_1,
-  row.family_withdrawal_status_2 === "withdrawn" ? null : row.family_user_auth_id_2,
-].filter(Boolean).length;
-
 const throwIfError = (error: any) => {
   if (!error) return;
   const message = String(error.message || error);
@@ -185,17 +179,19 @@ export const createSystemUsageCardSetupSession = async (
   return session;
 };
 
-export const snapshotSystemUsage = async (billingMonth: string, source = "monthly_16th") => {
-  parseBillingMonth(billingMonth);
+export const snapshotSystemUsage = async (billingMonth: string, source = "monthly_15th_close") => {
+  const { year, month } = parseBillingMonth(billingMonth);
+  const accountCutoff = new Date(Date.UTC(year, month - 1, 16) - JST_OFFSET_MS).toISOString();
   const client = createWebhookSupabaseClient();
   const range = monthRange(billingMonth);
-  const [townsResult, membersResult, settingsResult, pushCounts] = await Promise.all([
+  const [townsResult, settingsResult, pushCounts] = await Promise.all([
     client.from("neighborhoods").select("id,name").order("id", { ascending: true }).limit(1000),
-    client.from("resident_rosters").select("neighborhood_id,withdrawal_status,user_auth_id,family_user_auth_id_1,family_user_auth_id_2,family_withdrawal_status_1,family_withdrawal_status_2").limit(20000),
     client.from("system_usage_rate_versions").select("*").order("effective_month", { ascending: false }).limit(1000),
     getSystemUsagePushCounts(client, billingMonth, range),
   ]);
-  throwIfError(townsResult.error || membersResult.error || settingsResult.error);
+  throwIfError(townsResult.error || settingsResult.error);
+
+  let linkedCounts: Map<string, number> | undefined;
 
   const now = new Date().toISOString();
   const results: Array<Record<string, any>> = [];
@@ -208,9 +204,15 @@ export const snapshotSystemUsage = async (billingMonth: string, source = "monthl
     }
     const setting = rateForMonth(settingsResult.data || [], billingMonth);
     if (!setting) throw new Error(`${billingMonth}利用分の料金単価が未登録です。適用開始月を指定して料金履歴を登録してください。`);
-    const count = (membersResult.data || [])
-      .filter((row: any) => String(row.neighborhood_id) === String(town.id))
-      .reduce((sum: number, row: any) => sum + linkedCount(row), 0);
+    if (!linkedCounts) {
+      const { data, error } = await client.rpc("system_usage_linked_account_counts_at", { p_cutoff: accountCutoff });
+      throwIfError(error);
+      linkedCounts = new Map<string, number>();
+      for (const row of data || []) {
+        linkedCounts.set(String(row.neighborhood_id), Number(row.linked_count));
+      }
+    }
+    const count = linkedCounts.get(String(town.id)) ?? 0;
     const pushCount = pushCounts.get(String(town.id)) ?? 0;
     const amounts = usageAmounts(setting, count, pushCount);
     const payload = {
@@ -222,6 +224,7 @@ export const snapshotSystemUsage = async (billingMonth: string, source = "monthl
       neighborhood_id: town.id,
       billing_month: billingMonth,
       linked_account_count: count,
+      linked_account_cutoff_at: accountCutoff,
       monthly_household_price: Number(setting.monthly_household_price || 0),
       free_push_limit: Number(setting.free_push_limit || 0),
       push_unit_price: Number(setting.push_unit_price || 0),
@@ -235,7 +238,7 @@ export const snapshotSystemUsage = async (billingMonth: string, source = "monthl
     };
     const saved = await client.from("system_usage_billings").upsert(payload, { onConflict: "neighborhood_id,billing_month" }).select("id").single();
     throwIfError(saved.error);
-    if (!saved.data) throw new Error(`${town.name}の16日実績を保存できませんでした。`);
+    if (!saved.data) throw new Error(`${town.name}の15日終了時点の実績を保存できませんでした。`);
     results.push({ townId: town.id, billingId: saved.data.id, linkedAccountCount: count, status: "snapshotted" });
   }
   return { mode: "snapshot", billingMonth, processed: results.length, results };

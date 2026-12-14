@@ -102,7 +102,7 @@ export default function AdminManualPage() {
             points: [
               "カード自動決済は初回登録後、原則として毎月1日に処理されます。",
               "Stripe銀行振込：請求書に記載された振込先へ、記載の支払期限までにお振り込みください。通常は翌月10日が期限です。",
-              "el-town利用接続数は会員管理の接続数から確認できます。",
+              "接続数利用料は、毎月15日終了時点（日本時間）のLINE連携済みアカウント数で計算します。現在の接続数は会員管理で確認できます。",
             ],
             visual: <DesktopScreenPreview src="/manual/screens/admin-basic/05-system-fee-20260912-stripe-bank.jpg" alt="システム利用料のお支払方法と月別請求一覧の画面例" width={1264} height={859} crop={{ left: 105, top: 8, width: 635, height: 535 }} />,
           },
