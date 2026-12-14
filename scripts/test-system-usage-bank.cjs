@@ -54,7 +54,7 @@ function fixture(withAccount = true) {
     '@/lib/stripeBankTransfer': load('lib/stripeBankTransfer.ts'),
     '@/lib/systemUsageBankAccount': bank,
     '@/lib/systemUsageRates': rates,
-    '@/lib/stripeConnectServer': { createWebhookSupabaseClient: () => client, createStripeClient: () => { stripeCalls++; return {stripe}; } },
+    '@/lib/stripeConnectServer': { createWebhookSupabaseClient: () => client, createStripeClient: () => { stripeCalls++; return {stripe}; }, verifyStripeSandbox: async () => {} },
   });
   return { server, client, tables, stripe, calls, cutoffRequests, stripeCalls: () => stripeCalls };
 }

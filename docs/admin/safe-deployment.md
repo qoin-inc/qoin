@@ -30,7 +30,7 @@ npm run deploy:plan -- --staging
 
 検証用Supabaseの秘密値をNetlifyへ設定する場合は、送信先と対象キーについて利用者の明示的な承認を得る。秘密値を承認文字列、ログ、文書へ載せない。
 
-検証用Stripeでシステム利用料を手動発行する場合は、Netlifyの **el-town-staging** に次の環境変数を設定する。`STRIPE_SECRET_KEY` と `STRIPE_WEBHOOK_SECRET` は秘密値として設定する。
+検証用Stripeでシステム利用料を手動発行する場合は、Netlifyの **el-town-staging** に次の環境変数を設定する。`STRIPE_SECRET_KEY` と `STRIPE_WEBHOOK_SECRET` は「Contains secret values」を選び、コンテキストを「Production」、スコープを「Functions」にする。アカウントIDは全コンテキスト共通に設定する。検証機能は実行時にテストキーとサンドボックスのアカウントIDを照合する。
 
 | 変数名 | 設定する値 |
 | --- | --- |

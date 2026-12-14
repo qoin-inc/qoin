@@ -28,6 +28,14 @@ export const getStripeServerKey = () => {
   return key;
 };
 
+export const verifyStripeSandbox = async (stripe: Stripe) => {
+  if (!process.env.STAGING_SUPABASE_PROJECT_REF) return;
+  const accountId = process.env.STAGING_STRIPE_SANDBOX_ACCOUNT_ID;
+  if (!accountId || (await stripe.accounts.retrieve()).id !== accountId) {
+    throw new Error('検証用Stripeのサンドボックスを確認できませんでした。');
+  }
+};
+
 export const createStripeClient = () => {
   const stripeKey = getStripeServerKey();
   if (!stripeKey) throw new Error('Stripe API key is not configured.');

@@ -77,7 +77,7 @@ const deployArgs = (plan) => [
 
 const displayCommand = (plan) => `npx ${plan.environment === "staging" ? "--yes netlify-cli@26.1.0" : "netlify"} deploy${plan.environment === "production" || plan.environment === "staging" ? " --prod" : ""}${plan.environment === "staging" ? " --no-build" : ""}${plan.siteId ? ` --site=${plan.siteId}` : ""} --dir=${plan.artifactDirectory} --json`;
 
-const verifyStagingEnvironment = async (config) => {
+const verifyStagingEnvironment = (config) => {
   const cliArgs = ["--yes", "netlify-cli@26.1.0", "env:list", "--site", config.siteId,
     "--context", "production", "--json"];
   const options = { env: { ...process.env, NETLIFY_SITE_ID: config.siteId,
@@ -110,7 +110,18 @@ const verifyStagingEnvironment = async (config) => {
     throw new Error("Deployment blocked: staging site secret response is invalid.");
   }
   const siteValues = new Map();
+  const sandboxAccount = envelopes.find((item) => item?.key === "STAGING_STRIPE_SANDBOX_ACCOUNT_ID")?.values?.[0]?.value;
+  const requiredSandboxSecrets = new Set(["STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET"]);
+  const verifiedSandboxSecrets = new Set();
   for (const item of envelopes) {
+    if (sandboxAccount && requiredSandboxSecrets.has(item?.key)) {
+      if (item.is_secret !== true || item.scopes?.length !== 1 || item.scopes[0] !== "functions"
+        || item.values?.length !== 1 || item.values[0]?.context !== "production") {
+        throw new Error("Deployment blocked: staging Stripe secrets must be scoped to Production Functions.");
+      }
+      verifiedSandboxSecrets.add(item.key);
+      continue;
+    }
     if (!item || typeof item.key !== "string" || !Array.isArray(item.values)
       || item.values.length !== 1 || item.values[0]?.context !== "all") {
       throw new Error("Deployment blocked: staging site has unreviewed variable contexts.");
@@ -120,16 +131,10 @@ const verifyStagingEnvironment = async (config) => {
   const local = Object.fromEntries(readFileSync(join(root, ".env.local"), "utf8")
     .split(/\r?\n/).map((line) => line.match(/^([A-Z][A-Z0-9_]*)=(.*)$/)).filter(Boolean)
     .map((match) => [match[1], match[2]]));
-  const disabledStripe = "disabled-for-staging";
-  const sandboxAccount = siteValues.get("STAGING_STRIPE_SANDBOX_ACCOUNT_ID");
-  const sandboxKey = siteValues.get("STRIPE_SECRET_KEY");
-  const webhookSecret = siteValues.get("STRIPE_WEBHOOK_SECRET");
   if (sandboxAccount !== undefined && (
-    !/^acct_[A-Za-z0-9]+$/.test(sandboxAccount)
-    || !/^sk_test_[A-Za-z0-9]+$/.test(sandboxKey || "")
-    || !/^whsec_[A-Za-z0-9]+$/.test(webhookSecret || "")
+    !/^acct_[A-Za-z0-9]+$/.test(sandboxAccount) || verifiedSandboxSecrets.size !== requiredSandboxSecrets.size
   )) {
-    throw new Error("Deployment blocked: staging Stripe requires a sandbox account, test API key, and webhook signing secret.");
+    throw new Error("Deployment blocked: staging Stripe requires a sandbox account and both Stripe secrets.");
   }
 
   const expected = {
@@ -144,11 +149,9 @@ const verifyStagingEnvironment = async (config) => {
     LINE_CHANNEL_SECRET: "disabled-for-staging",
     RESEND_API_KEY: "disabled-for-staging",
     ADMIN_INVITE_EMAIL_FROM: "disabled-for-staging",
-    STRIPE_SECRET_KEY: sandboxAccount ? sandboxKey : disabledStripe,
-    ...(sandboxAccount ? {
-      STAGING_STRIPE_SANDBOX_ACCOUNT_ID: sandboxAccount,
-      STRIPE_WEBHOOK_SECRET: webhookSecret,
-    } : {}),
+    ...(sandboxAccount
+      ? { STAGING_STRIPE_SANDBOX_ACCOUNT_ID: sandboxAccount }
+      : { STRIPE_SECRET_KEY: "disabled-for-staging" }),
     STRIPE_SECRET_KEY_LIVE: "disabled-for-staging",
     STRIPE_SECRET_KEY_TEST: "disabled-for-staging",
     STRIPE_CONNECT_WEBHOOK_SECRET: "disabled-for-staging",
@@ -158,7 +161,7 @@ const verifyStagingEnvironment = async (config) => {
     SUPABASE_SEVRET_KEY: "disabled-for-staging",
   };
   const maskedKeys = new Set(["OPENAI_API_KEY", "RESEND_API_KEY", "STRIPE_SECRET_KEY",
-    "SUPABASE_SECRET_KEY", "SUPABASE_SEVRET_KEY", "SYSTEM_BILLING_CRON_SECRET", "STRIPE_WEBHOOK_SECRET"]);
+    "SUPABASE_SECRET_KEY", "SUPABASE_SEVRET_KEY", "SYSTEM_BILLING_CRON_SECRET"]);
   for (const [key, value] of Object.entries(expected)) {
     const matched = maskedKeys.has(key)
       ? siteValues.get(key) === value
@@ -173,27 +176,15 @@ const verifyStagingEnvironment = async (config) => {
       throw new Error(`Deployment blocked: staging site variable ${key} is not configured for this checkout.`);
     }
   }
-  const permittedKeys = new Set([...Object.keys(expected),
+  const permittedKeys = new Set([...Object.keys(expected), ...verifiedSandboxSecrets,
     "SYSTEM_LOGIN_ID", "SYSTEM_LOGIN_PASSWORD", "SYSTEM_SESSION_SECRET"]);
   const unexpectedKeys = [...new Set([...Object.keys(remote), ...siteValues.keys()])]
     .filter((key) => !permittedKeys.has(key));
   if (unexpectedKeys.length) {
     throw new Error(`Deployment blocked: unreviewed staging site variables: ${unexpectedKeys.join(", ")}.`);
-  }
-  if (sandboxAccount) {
-    const response = await fetch("https://api.stripe.com/v1/account", {
-      headers: { Authorization: "Bearer " + sandboxKey },
-      redirect: "error",
-      signal: AbortSignal.timeout(10_000),
-    }).catch(() => null);
-    const account = response?.ok ? await response.json().catch(() => null) : null;
-    if (account?.id !== sandboxAccount) {
-      throw new Error("Deployment blocked: the Stripe test key could not be verified for the configured sandbox account.");
-    }
-  }
-};
+  }};
 
-const createPlan = async () => {
+const createPlan = () => {
   if (args.includes("--staging") && args.includes("--prod")) {
     throw new Error("Choose either --staging or --prod, not both.");
   }
@@ -208,7 +199,7 @@ const createPlan = async () => {
   if (environment === "staging" && !/^[0-9a-f-]{36}$/i.test(config.siteId || "")) {
     throw new Error("Deployment blocked: staging Site ID is missing.");
   }
-  if (environment === "staging") await verifyStagingEnvironment(config);
+  if (environment === "staging") verifyStagingEnvironment(config);
   const createdAt = new Date();
   const expiresAt = new Date(createdAt.getTime() + Number(config.approvalTtlMinutes || 15) * 60_000);
   const nonce = randomBytes(4).toString("hex");
@@ -283,7 +274,7 @@ const executePlan = async () => {
       || plan.buildIdFile !== stagingConfig.buildIdFile) {
       throw new Error("Deployment blocked: staging target changed after approval.");
     }
-    await verifyStagingEnvironment(stagingConfig);
+    verifyStagingEnvironment(stagingConfig);
   }
   const state = currentState(plan);
   if (plan.requiredBranch && state.branch !== plan.requiredBranch) {
@@ -364,7 +355,7 @@ const executePlan = async () => {
 };
 
 try {
-  if (mode === "plan") await createPlan();
+  if (mode === "plan") createPlan();
   else if (mode === "execute") await executePlan();
   else throw new Error("Usage: npm run deploy:plan -- [--staging|--prod] OR npm run deploy:approved -- --approval=\"...\"");
 } catch (error) {

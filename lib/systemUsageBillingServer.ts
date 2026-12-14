@@ -1,6 +1,6 @@
 import { SupabaseClient } from "@supabase/supabase-js";
 import Stripe from "stripe";
-import { createStripeClient, createWebhookSupabaseClient } from "@/lib/stripeConnectServer";
+import { createStripeClient, createWebhookSupabaseClient, verifyStripeSandbox } from "@/lib/stripeConnectServer";
 import { rateForMonth, usageAmounts } from "@/lib/systemUsageRates";
 import { getStripeBankAccount, stripeBankPaymentOptions } from "@/lib/stripeBankTransfer";
 
@@ -87,6 +87,7 @@ export const ensureSystemUsageStripeCustomer = async (
 ) => {
   const profile = existingProfile || await getSystemUsagePaymentProfile(client, townId);
   const { stripe } = createStripeClient();
+  await verifyStripeSandbox(stripe);
   const identity = await getTownBillingIdentity(client, townId);
 
   if (profile?.stripe_customer_id) {
@@ -351,6 +352,7 @@ export const issueSystemUsageInvoices = async (billingMonth: string, options: { 
       }
 
       const { stripe } = createStripeClient();
+      await verifyStripeSandbox(stripe);
       const isBank = profile.payment_method === "bank_transfer";
       const bankAccount = isBank ? await getStripeBankAccount(stripe, profile.stripe_customer_id) : null;
       if (bankAccount) {

@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { SupabaseClient } from '@supabase/supabase-js';
 import Stripe from 'stripe';
-import { createWebhookSupabaseClient, getStripeServerKey } from '@/lib/stripeConnectServer';
+import { createWebhookSupabaseClient, getStripeServerKey, verifyStripeSandbox } from '@/lib/stripeConnectServer';
 import { payPayCapabilityStatus } from '@/lib/paypayServer';
 
 const missingColumnFromError = (error: any) => {
@@ -316,6 +316,12 @@ export async function POST(req: Request) {
 
   if (process.env.STAGING_SUPABASE_PROJECT_REF && event.livemode) {
     return NextResponse.json({ error: 'Live Stripe events are not accepted in staging.' }, { status: 400 });
+  }
+
+  try {
+    await verifyStripeSandbox(stripe);
+  } catch {
+    return NextResponse.json({ error: 'Stripe sandbox verification failed.' }, { status: 503 });
   }
 
   let supabase: SupabaseClient;
