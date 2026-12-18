@@ -115,9 +115,13 @@ const verifyStagingEnvironment = (config) => {
   const verifiedSandboxSecrets = new Set();
   for (const item of envelopes) {
     if (sandboxAccount && requiredSandboxSecrets.has(item?.key)) {
+      // Netlify may include empty entries for the other deploy contexts.
+      const configuredValues = Array.isArray(item.values)
+        ? item.values.filter((entry) => typeof entry?.value === "string" && entry.value.trim())
+        : [];
       if (item.is_secret !== true || item.scopes?.length !== 1 || item.scopes[0] !== "functions"
-        || item.values?.length !== 1 || item.values[0]?.context !== "production") {
-        throw new Error("Deployment blocked: staging Stripe secrets must be scoped to Production Functions.");
+        || configuredValues.length !== 1 || configuredValues[0].context !== "production") {
+        throw new Error("Deployment blocked: " + item.key + " must be scoped to Production Functions.");
       }
       verifiedSandboxSecrets.add(item.key);
       continue;
