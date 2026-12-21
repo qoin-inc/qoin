@@ -3,6 +3,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import process from "node:process";
+import { verifyNetlifyServerBundle } from "./verify-netlify-server-bundle.mjs";
 
 const root = process.cwd();
 const stateDir = join(root, ".deploy");
@@ -62,7 +63,8 @@ const currentState = (config) => {
   }
   const buildIdPath = join(root, config.buildIdFile || join(config.artifactDirectory, "BUILD_ID"));
   const buildId = existsSync(buildIdPath) ? readFileSync(buildIdPath, "utf8").trim() : "unavailable";
-  return { branch, commitId, buildId };
+  const serverBundleHash = config.buildIdFile ? verifyNetlifyServerBundle(root) : null;
+  return { branch, commitId, buildId, serverBundleHash };
 };
 
 const deployArgs = (plan) => [
@@ -221,6 +223,7 @@ const createPlan = () => {
     branch: state.branch,
     commitId: state.commitId,
     buildId: state.buildId,
+    serverBundleHash: state.serverBundleHash,
     artifacts: config.buildIdFile
       ? [`${config.artifactDirectory}/**`, ".netlify/functions/**"]
       : [`${config.artifactDirectory}/**`],
@@ -284,7 +287,8 @@ const executePlan = async () => {
   if (plan.requiredBranch && state.branch !== plan.requiredBranch) {
     throw new Error(`Deployment blocked: expected branch ${plan.requiredBranch}.`);
   }
-  if (state.commitId !== plan.commitId || state.branch !== plan.branch || state.buildId !== plan.buildId) {
+  if (state.commitId !== plan.commitId || state.branch !== plan.branch || state.buildId !== plan.buildId
+    || state.serverBundleHash !== plan.serverBundleHash) {
     throw new Error("Deployment blocked: branch, commit, or build changed after approval. Create a new plan.");
   }
 
@@ -335,7 +339,7 @@ const executePlan = async () => {
     ]);
     checks.staticAssetsReachable = Boolean(scriptResponse?.ok && logoResponse.ok);
   }
-  const requiredPassed = checks.publicUrlReachable && checks.commitUnchanged
+  const requiredPassed = checks.publicUrlReachable && checks.commitUnchanged && checks.deploymentIdAvailable
     && checks.buildIdMatches !== false && checks.staticAssetsReachable !== false;
   const record = {
     ...plan,
