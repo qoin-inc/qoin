@@ -44,7 +44,7 @@ function fixture(withAccount = true) {
   let stripeCalls = 0;
   const invoices = new Map(); const calls=[];
   const stripe={
-    customers:{create:async()=>({id:'cus_town1'}),update:async id=>({id}),createFundingInstructions:async()=>({financial_addresses:[{type:'zengin',zengin:{bank_name:account.bank_name,bank_code:account.bank_code,branch_name:account.bank_branch_name,branch_code:account.bank_branch_code,account_type:'futsu',account_number:account.bank_account_number,account_holder_name:account.bank_account_holder}}]})},
+    customers:{create:async()=>({id:'cus_town1'}),update:async id=>({id}),createFundingInstructions:async()=>({bank_transfer:{type:'jp_bank_transfer',financial_addresses:[{type:'zengin',zengin:{bank_name:account.bank_name,bank_code:account.bank_code,branch_name:account.bank_branch_name,branch_code:account.bank_branch_code,account_type:'futsu',account_number:account.bank_account_number,account_holder_name:account.bank_account_holder}}]}})},
     taxRates:{list:async()=>({data:[{id:'tx_1',percentage:10,metadata:{el_town_system_usage:'true'}}]})},
     invoices:{create:async params=>{calls.push(params);const invoice={id:'in_1',status:'draft',due_date:params.due_date};invoices.set(invoice.id,invoice);return invoice;},retrieve:async id=>invoices.get(id),listLineItems:async()=>({data:[]}),finalizeInvoice:async id=>{const invoice=invoices.get(id);Object.assign(invoice,{status:'open',number:'SYS-001',hosted_invoice_url:'https://invoice.stripe.com/test',amount_paid:0});return invoice;}},
     invoiceItems:{create:async()=>({id:'ii_1'})},
@@ -311,6 +311,6 @@ function fixture(withAccount = true) {
   assert.equal(failed.tables.system_usage_billings[0].status,'open');
   assert.equal(failed.calls.length,1,'retry must reuse the same invoice');
   const funding=load('lib/stripeBankTransfer.ts');
-  assert.throws(()=>funding.fundingInstructionsAccount({financial_addresses:[]},'cus_1'));
+  assert.throws(()=>funding.fundingInstructionsAccount({bank_transfer:{financial_addresses:[]}},'cus_1'));
   console.log('PASS: Stripe bank invoice, immutable destination/issuer, invoice/receipt rendering, legacy protection, retry, card gating, authorization.');
 })().catch(error => { console.error(error); process.exitCode = 1; });

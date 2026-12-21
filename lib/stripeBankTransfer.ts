@@ -3,8 +3,8 @@ import type { BankAccount } from "@/lib/systemUsageBankAccount";
 
 export type StripeBankAccount = BankAccount & { source: "stripe"; stripe_customer_id: string; stripe_account_id: string | null };
 
-export function fundingInstructionsAccount(instructions: any, customerId: string, accountId?: string): StripeBankAccount {
-  const address = instructions.financial_addresses?.find((item: any) => item.type === "zengin")?.zengin;
+export function fundingInstructionsAccount(instructions: Stripe.FundingInstructions, customerId: string, accountId?: string): StripeBankAccount {
+  const address = instructions.bank_transfer?.financial_addresses?.find((item) => item.type === "zengin")?.zengin;
   if (!address?.account_number || !address?.bank_name || !address?.branch_name) throw new Error("Stripeから日本の銀行振込先を取得できませんでした。");
   const type = String(address.account_type || "");
   if (!["futsu", "toza", "ordinary", "checking"].includes(type)) throw new Error("Stripeの口座種別を確認できませんでした。");
