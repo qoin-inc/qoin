@@ -5,8 +5,12 @@
 ## 1. ビルド
 
 ```powershell
-npm run build
+npm.cmd ci
+$env:NETLIFY_SITE_ID = '4f043254-68c7-48e8-9eec-55037e8079c5'
+npx.cmd --yes netlify-cli@26.1.0 build --context production
 ```
+
+作業ツリー内に依存関係をインストールします。公開には、このビルドで生成した `.netlify/static` と `.netlify/functions` を使います。計画と実行の両方でサーバー関数のZIPにNext.jsの起動モジュールが含まれることを確認します。承認後は確認済みの成果物を再ビルドせずに送信します。
 
 ## 2. デプロイ計画を表示
 
