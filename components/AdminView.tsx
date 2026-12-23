@@ -977,6 +977,18 @@ const openAccountingPrintWindow = (title: string, html: string) => {
   win.print();
 };
 
+const decodeMemberCsv = (bytes: ArrayBuffer) => {
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    try {
+      return new TextDecoder("shift_jis", { fatal: true }).decode(bytes);
+    } catch {
+      throw new Error("CSVの文字コードを読み取れませんでした。UTF-8またはShift_JISで保存してください。");
+    }
+  }
+};
+
 const parseCsvRows = (text: string) => {
   const rows: string[][] = [];
   let row: string[] = [];
@@ -2774,7 +2786,7 @@ export default function AdminView({ townId, townName, isRepresentative = false, 
     setMemberReply("");
 
     try {
-      const text = await file.text();
+      const text = decodeMemberCsv(await file.arrayBuffer());
       const rows = parseCsvRows(text);
       if (rows.length < 2) throw new Error("CSVに登録対象の会員行がありません。");
 
