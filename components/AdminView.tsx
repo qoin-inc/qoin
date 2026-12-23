@@ -4433,6 +4433,10 @@ export default function AdminView({ townId, townName, isRepresentative = false, 
                   <i className="fas fa-file-export" />
                   <span>CSV出力</span>
                 </button>
+                <button type="button" onClick={() => downloadCsv("member_roster_template.csv", [memberCsvHeaders])}>
+                  <i className="fas fa-download" aria-hidden="true" />
+                  <span>CSVひな形</span>
+                </button>
               </div>
             </div>
 
