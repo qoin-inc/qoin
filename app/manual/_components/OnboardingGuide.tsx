@@ -227,6 +227,7 @@ export function ActualScreenImage({
     <figure className={styles.actualScreenFigure}>
       <div className={styles.actualScreenFrame}>
         <Image
+          unoptimized
           src={src}
           alt={alt}
           width={width}
@@ -259,6 +260,7 @@ export function DesktopScreenPreview({
     <figure className={styles.desktopScreenFigure}>
       <div className={`${styles.desktopScreenFrame} ${scroll ? styles.desktopScreenScroll : ""}`} style={crop ? { aspectRatio: `${crop.width} / ${crop.height}` } : undefined}>
         <Image
+          unoptimized
           src={src}
           alt={alt}
           width={width}
@@ -548,7 +550,7 @@ export function AnimatedFormPreview({
     <figure className={styles.formPreviewFigure}>
       <div className={styles.formPreviewScreen}>
         <div className={styles.formPreviewBrand}>
-          <Image src="/assets/logo_horizontal_final.png" alt="el-town" width={132} height={35} />
+          <Image unoptimized src="/assets/logo_horizontal_final.png" alt="el-town" width={132} height={35} />
           <strong>{title}</strong>
         </div>
         <div className={styles.formPreviewFields}>
