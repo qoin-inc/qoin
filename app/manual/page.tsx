@@ -71,6 +71,7 @@ export default function ManualHubPage() {
             className={styles.heroLogoLink}
           >
             <Image
+              unoptimized
               src="/assets/logo_horizontal_final.png"
               alt="el-townトップメニューへ"
               width={190}

@@ -28,6 +28,7 @@ export function ManualSiteHeader({
           className={styles.logoLink}
         >
           <Image
+            unoptimized
             src="/assets/logo_horizontal_final.png"
             alt="el-townトップメニューへ"
             width={150}
